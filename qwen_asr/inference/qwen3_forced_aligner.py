@@ -18,7 +18,6 @@ import unicodedata
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Union
 
-import nagisa
 import torch
 from qwen_asr.core.transformers_backend import (
     Qwen3ASRConfig,
@@ -99,6 +98,8 @@ class Qwen3ForceAlignProcessor():
         return tokens
 
     def tokenize_japanese(self, text: str) -> List[str]:
+        import nagisa
+
         words = nagisa.tagging(text).words
         tokens: List[str] = []
         for w in words:

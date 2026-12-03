@@ -143,7 +143,8 @@ def load_audio_any(x: str) -> Tuple[np.ndarray, int]:
         with io.BytesIO(audio_bytes) as f:
             audio, sr = sf.read(f, dtype="float32", always_2d=False)
     else:
-        audio, sr = librosa.load(x, sr=None, mono=False)
+        # Librosa knows the channel axis of the audio it decodes.
+        audio, sr = librosa.load(x, sr=None, mono=True)
 
     audio = np.asarray(audio, dtype=np.float32)
     sr = int(sr)

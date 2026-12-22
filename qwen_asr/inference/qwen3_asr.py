@@ -654,6 +654,22 @@ class Qwen3ASRModel:
             _raw_decoded="",
         )
 
+    def _streaming_prefix(self, state: ASRStreamingState) -> str:
+        if state.chunk_id < state.unfixed_chunk_num:
+            return ""
+
+        tokenizer = self.processor.tokenizer
+        ids = tokenizer.encode(state._raw_decoded)
+        end = len(ids) - int(state.unfixed_token_num)
+        # A token boundary can split a multibyte character. Roll back to
+        # a complete prefix before reusing it in the next prompt.
+        while end > 0:
+            prefix = tokenizer.decode(ids[:end])
+            if "\ufffd" not in prefix:
+                return prefix
+            end -= 1
+        return ""
+
     def streaming_transcribe(self, pcm16k: np.ndarray, state: ASRStreamingState) -> ASRStreamingState:
         """
         Streaming ASR decode step.
@@ -727,24 +743,7 @@ class Qwen3ASRModel:
             else:
                 state.audio_accum = np.concatenate([state.audio_accum, chunk], axis=0)
 
-            # Build prefix with rollback strategy
-            prefix = ""
-            if state.chunk_id < state.unfixed_chunk_num:
-                prefix = ""
-            else:
-                cur_ids = self.processor.tokenizer.encode(state._raw_decoded)
-                k = int(state.unfixed_token_num)
-                while True:
-                    end_idx = max(0, len(cur_ids) - k)
-                    prefix = self.processor.tokenizer.decode(cur_ids[:end_idx]) if end_idx > 0 else ""
-                    if '\ufffd' not in prefix:
-                        break
-                    else:
-                        if end_idx == 0:
-                            prefix = ""
-                            break
-                        k += 1
-
+            prefix = self._streaming_prefix(state)
             prompt = state.prompt_raw + prefix
 
             # vLLM input: single item
@@ -806,15 +805,7 @@ class Qwen3ASRModel:
         else:
             state.audio_accum = np.concatenate([state.audio_accum, tail], axis=0)
 
-        # Prefix rollback strategy (same as per-chunk)
-        prefix = ""
-        if state.chunk_id < state.unfixed_chunk_num:
-            prefix = ""
-        else:
-            cur_ids = self.processor.tokenizer.encode(state._raw_decoded)
-            end_idx = max(1, len(cur_ids) - int(state.unfixed_token_num))
-            prefix = self.processor.tokenizer.decode(cur_ids[:end_idx])
-
+        prefix = self._streaming_prefix(state)
         prompt = state.prompt_raw + prefix
         inp = {"prompt": prompt, "multi_modal_data": {"audio": [state.audio_accum]}}
 

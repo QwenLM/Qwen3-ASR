@@ -333,6 +333,9 @@ def split_audio_into_chunks(
 
 
 def detect_and_fix_repetitions(text, threshold=20):
+    if threshold < 1:
+        raise ValueError("threshold must be positive")
+
     def fix_char_repeats(s, thresh):
         res = []
         i = 0
@@ -359,11 +362,7 @@ def detect_and_fix_repetitions(text, threshold=20):
         i = 0
         result = []
         while i <= n - min_repeat_chars:
-            found = False
-            for k in range(1, max_len + 1):
-                if i + k * thresh > n:
-                    break
-                    
+            for k in range(1, min(max_len, (n - i) // thresh) + 1):
                 pattern = s[i:i+k]
                 valid = True
                 for rep in range(1, thresh):
@@ -373,25 +372,17 @@ def detect_and_fix_repetitions(text, threshold=20):
                         break
                 
                 if valid:
-                    total_rep = thresh
                     end_index = i + thresh * k
                     while end_index + k <= n and s[end_index:end_index+k] == pattern:
-                        total_rep += 1
                         end_index += k
                     result.append(pattern)
-                    result.append(fix_pattern_repeats(s[end_index:], thresh, max_len))
-                    i = n
-                    found = True
+                    i = end_index
                     break
-            
-            if found:
-                break
             else:
                 result.append(s[i])
                 i += 1
 
-        if not found:
-            result.append(s[i:])
+        result.append(s[i:])
         return ''.join(result)
     
     text_raw = text

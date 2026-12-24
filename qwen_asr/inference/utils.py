@@ -196,6 +196,8 @@ def normalize_audio_input(a: AudioLike) -> np.ndarray:
 
     audio = to_mono(np.asarray(audio))
     if sr != SAMPLE_RATE:
+        if np.issubdtype(audio.dtype, np.integer):
+            audio = audio.astype(np.float32)
         audio = librosa.resample(audio, orig_sr=sr, target_sr=SAMPLE_RATE).astype(np.float32)
     audio = float_range_normalize(audio)
     return audio

@@ -254,8 +254,8 @@ def split_audio_into_chunks(
     Split a long audio into chunks close to max_chunk_sec, using a low-energy boundary.
 
     This implementation guarantees:
-      - Concatenating all returned chunks reproduces the original audio exactly
-        (total number of samples is identical, no overlaps, no gaps).
+      - The split points cover the original audio without overlaps or gaps.
+        Offsets exclude any zero-padding added to short chunks.
 
     Args:
         wav: Mono waveform float32.
@@ -277,7 +277,9 @@ def split_audio_into_chunks(
         return [(wav, 0.0)]
 
     max_len = int(max_chunk_sec * sr)
-    expand = int(search_expand_sec * sr)
+    min_len = int(MIN_ASR_INPUT_SECONDS * sr)
+    # A wide search on silence can select the current start over and over.
+    expand = min(int(search_expand_sec * sr), max(0, max_len - min_len))
     win = max(4, int((min_window_ms / 1000.0) * sr))
 
     chunks: List[Tuple[np.ndarray, float]] = []
@@ -320,7 +322,6 @@ def split_audio_into_chunks(
     chunks.append((tail, offset_sec))
 
     # Pad too-short chunks to at least MIN_ASR_INPUT_SECONDS (zero-padding at tail)
-    min_len = int(MIN_ASR_INPUT_SECONDS * sr)
     padded: List[Tuple[np.ndarray, float]] = []
     for c, off in chunks:
         if c.shape[0] < min_len:

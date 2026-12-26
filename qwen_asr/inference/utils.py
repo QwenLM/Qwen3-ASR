@@ -217,6 +217,8 @@ def chunk_list(xs: List[Any], chunk_size: int) -> Iterable[List[Any]]:
     Yields:
         List[Any]: Slices of xs.
     """
+    if not xs:
+        return
     if chunk_size <= 0:
         yield xs
         return

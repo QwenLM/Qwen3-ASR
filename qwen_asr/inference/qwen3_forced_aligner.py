@@ -147,6 +147,9 @@ class Qwen3ForceAlignProcessor():
     def fix_timestamp(self, data) -> List[int]:
         data = data.tolist()
         n = len(data)
+        # Ordered predictions need no repair. Equal word boundaries are valid.
+        if all(data[i - 1] <= data[i] for i in range(1, n)):
+            return [int(value) for value in data]
 
         dp = [1] * n
         parent = [-1] * n

@@ -253,9 +253,10 @@ def split_audio_into_chunks(
     """
     Split a long audio into chunks close to max_chunk_sec, using a low-energy boundary.
 
-    This implementation guarantees:
-      - Concatenating all returned chunks reproduces the original audio exactly
-        (total number of samples is identical, no overlaps, no gaps).
+    Chunks cover the input without gaps or overlap. Chunks shorter than
+    MIN_ASR_INPUT_SECONDS are padded with trailing zeros for inference,
+    including when the entire recording is a single short chunk. Offsets
+    refer to the original samples.
 
     Args:
         wav: Mono waveform float32.
@@ -272,9 +273,8 @@ def split_audio_into_chunks(
         wav = np.mean(wav, axis=-1).astype(np.float32)
 
     total_len = int(wav.shape[0])
-    total_sec = total_len / float(sr)
-    if total_sec <= max_chunk_sec:
-        return [(wav, 0.0)]
+    if total_len == 0:
+        raise ValueError("Cannot split an empty waveform.")
 
     max_len = int(max_chunk_sec * sr)
     expand = int(search_expand_sec * sr)

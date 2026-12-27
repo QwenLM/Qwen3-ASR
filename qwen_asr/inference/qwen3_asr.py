@@ -679,6 +679,8 @@ class Qwen3ASRModel:
             - vLLM backend only.
             - No timestamps.
             - Single stream only (no batching).
+            - If decoding raises, the failed chunk and any following samples stay buffered.
+              Pass an empty array to retry without appending the same samples again.
 
         Args:
             pcm16k:
@@ -719,13 +721,11 @@ class Qwen3ASRModel:
         # Consume full chunks
         while state.buffer.shape[0] >= state.chunk_size_samples:
             chunk = state.buffer[: state.chunk_size_samples]
-            state.buffer = state.buffer[state.chunk_size_samples :]
-
-            # Accumulate audio (re-feed from start, no padding)
+            # Stage this chunk until generation and parsing both succeed.
             if state.audio_accum.shape[0] == 0:
-                state.audio_accum = chunk
+                audio_accum = chunk
             else:
-                state.audio_accum = np.concatenate([state.audio_accum, chunk], axis=0)
+                audio_accum = np.concatenate([state.audio_accum, chunk], axis=0)
 
             # Build prefix with rollback strategy
             prefix = ""
@@ -748,15 +748,18 @@ class Qwen3ASRModel:
             prompt = state.prompt_raw + prefix
 
             # vLLM input: single item
-            inp = {"prompt": prompt, "multi_modal_data": {"audio": [state.audio_accum]}}
+            inp = {"prompt": prompt, "multi_modal_data": {"audio": [audio_accum]}}
 
             outputs = self.model.generate([inp], sampling_params=self.sampling_params, use_tqdm=False)
             gen_text = outputs[0].outputs[0].text
 
             # Accumulate raw decoded (then parse to lang/text)
-            state._raw_decoded = (prefix + gen_text) if prefix is not None else gen_text
+            decoded = (prefix + gen_text) if prefix is not None else gen_text
+            lang, txt = parse_asr_output(decoded, user_language=state.force_language)
 
-            lang, txt = parse_asr_output(state._raw_decoded, user_language=state.force_language)
+            state.buffer = state.buffer[state.chunk_size_samples :]
+            state.audio_accum = audio_accum
+            state._raw_decoded = decoded
             state.language = lang
             state.text = txt
 
@@ -771,6 +774,7 @@ class Qwen3ASRModel:
         This function flushes the remaining buffered audio in state.buffer (tail audio).
         It sends the remaining samples to the model even if shorter than chunk_size_sec,
         without padding. Then it updates state.language/state.text one last time.
+        If decoding raises, the tail stays buffered so this method can be called again.
 
         Notes:
             - vLLM backend only.
@@ -798,13 +802,11 @@ class Qwen3ASRModel:
             return state
 
         tail = state.buffer
-        state.buffer = np.zeros((0,), dtype=np.float32)
-
-        # Append tail to accumulated audio
+        # Keep the tail available if this flush fails.
         if state.audio_accum.shape[0] == 0:
-            state.audio_accum = tail
+            audio_accum = tail
         else:
-            state.audio_accum = np.concatenate([state.audio_accum, tail], axis=0)
+            audio_accum = np.concatenate([state.audio_accum, tail], axis=0)
 
         # Prefix rollback strategy (same as per-chunk)
         prefix = ""
@@ -816,13 +818,17 @@ class Qwen3ASRModel:
             prefix = self.processor.tokenizer.decode(cur_ids[:end_idx])
 
         prompt = state.prompt_raw + prefix
-        inp = {"prompt": prompt, "multi_modal_data": {"audio": [state.audio_accum]}}
+        inp = {"prompt": prompt, "multi_modal_data": {"audio": [audio_accum]}}
 
         outputs = self.model.generate([inp], sampling_params=self.sampling_params, use_tqdm=False)
         gen_text = outputs[0].outputs[0].text
 
-        state._raw_decoded = (prefix + gen_text) if prefix is not None else gen_text
-        lang, txt = parse_asr_output(state._raw_decoded, user_language=state.force_language)
+        decoded = (prefix + gen_text) if prefix is not None else gen_text
+        lang, txt = parse_asr_output(decoded, user_language=state.force_language)
+
+        state.buffer = np.zeros((0,), dtype=np.float32)
+        state.audio_accum = audio_accum
+        state._raw_decoded = decoded
         state.language = lang
         state.text = txt
 

@@ -15,6 +15,8 @@
 # limitations under the License.
 import base64
 import io
+import os
+import re
 import urllib.request
 from dataclasses import dataclass
 from typing import Any, Iterable, List, Optional, Tuple, Union
@@ -118,12 +120,20 @@ def is_url(s: str) -> bool:
         return False
 
 
+_BASE64_RE = re.compile(r"^[A-Za-z0-9+/=\s]+$")
+
+
 def is_probably_base64(s: str) -> bool:
     if s.startswith("data:audio"):
         return True
-    if ("/" not in s and "\\" not in s) and len(s) > 256:
-        return True
-    return False
+    if len(s) <= 256:
+        return False
+    try:
+        if os.path.exists(s):
+            return False
+    except OSError:
+        pass
+    return bool(_BASE64_RE.fullmatch(s))
 
 
 def decode_base64_bytes(b64: str) -> bytes:
